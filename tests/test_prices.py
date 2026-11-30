@@ -30,3 +30,12 @@ def test_missing_leg_has_no_total():
     result = TripPrice(TRIP, _flight("WRO", "AGP", 316.71), None)
     assert result.total is None
     assert "Back: no fare found" in format_price(result)
+
+
+def test_target_price_is_optional_per_trip():
+    from decimal import Decimal
+
+    base = {"name": "T", "origin": "WRO", "destination": "AGP", "outbound_date": "2027-01-14", "inbound_date": "2027-01-21"}
+
+    assert TripConfig.from_dict(base).target_price is None
+    assert TripConfig.from_dict({**base, "target_price": 450}).target_price == Decimal("450")

@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 
 import requests
 
+from ryanair_price_monitor.decision import TARGET_HIT, TARGET_LOST
 from ryanair_price_monitor.prices import TripPrice, format_price
 
 DEFAULT_SERVER = "https://ntfy.sh"
@@ -94,23 +95,56 @@ def _actions(result: TripPrice) -> str:
     return f"view, Ryanair app, {APP_URL}; view, Website, {booking_url(result)}"
 
 
-def build_message(result: TripPrice, previous: Previous | None = None) -> tuple[str, str, dict[str, str]]:
-    """Return (title, body, extra headers) for a price notification."""
+def _target_line(result: TripPrice) -> str | None:
+    target = result.trip.target_price
+    if target is None:
+        return None
+    current = result.total_decimal
+    if current is None:
+        return f"Target: {_money(target, result.currency)}"
+    position = "below" if current <= target else "above"
+    return f"Target: {_money(target, result.currency)} ({position}, {current - target:+.2f})"
+
+
+def build_message(
+    result: TripPrice, previous: Previous | None = None, event: str | None = None
+) -> tuple[str, str, dict[str, str]]:
+    """Return (title, body, extra headers) for a price notification.
+
+    `event` is TARGET_HIT or TARGET_LOST when the price crossed the trip's target price.
+    """
     trip = result.trip
     current = result.total_decimal
-    title = f"{trip.origin}-{trip.destination}: {_money(current, result.currency)}"
+    route = f"{trip.origin}-{trip.destination}"
+    price = _money(current, result.currency)
     change = _change(current, previous)
-    if change:
-        title += f" ({change})"
-    body = format_price(result)
+    tags = _trend_tag(current, previous)
+    priority = "default" if current is not None else "high"
+
+    if event == TARGET_HIT:
+        title = f"Target hit: {route} {price} (target {trip.target_price:.2f})"
+        tags, priority = "dart", "urgent"
+    elif event == TARGET_LOST:
+        title = f"Back above target: {route} {price} (target {trip.target_price:.2f})"
+    else:
+        title = f"{route}: {price}"
+        if change:
+            title += f" ({change})"
+        if trip.target_price is not None and current is not None and current <= trip.target_price:
+            title += " [below target]"
+            tags, priority = f"{tags},dart", "high"
+
+    lines = [format_price(result)]
+    target_line = _target_line(result)
+    if target_line:
+        lines.append(target_line)
     if previous is not None:
-        body += f"\nPreviously notified: {_money(previous.price, result.currency)} at {previous.at}"
-    headers = {
-        "Tags": _trend_tag(current, previous),
-        "Priority": "default" if current is not None else "high",
-        "Actions": _actions(result),
-    }
-    return title, body, headers
+        line = f"Previously notified: {_money(previous.price, result.currency)} at {previous.at}"
+        if change and event is not None:
+            line += f" ({change})"
+        lines.append(line)
+    headers = {"Tags": tags, "Priority": priority, "Actions": _actions(result)}
+    return title, "\n".join(lines), headers
 
 
 def build_summary(
@@ -125,6 +159,9 @@ def build_summary(
     change = _change(current, previous)
     if change:
         lines.append(f"Since last notification ({previous.at}): {change}")
+    target_line = _target_line(result)
+    if target_line:
+        lines.append(target_line)
     lines.append(
         f"Last 24h: min {_money(stats.min_price, currency)}, max {_money(stats.max_price, currency)}, "
         f"{stats.changes} price change(s)"
@@ -138,8 +175,9 @@ def send(
     result: TripPrice,
     previous: Previous | None = None,
     session: requests.Session | None = None,
+    event: str | None = None,
 ) -> None:
-    title, body, headers = build_message(result, previous)
+    title, body, headers = build_message(result, previous, event)
     _post(config, title, body, headers, session)
 
 

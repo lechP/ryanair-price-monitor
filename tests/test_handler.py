@@ -1,5 +1,5 @@
+import json
 from datetime import UTC, datetime
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -10,17 +10,25 @@ from ryanair_price_monitor.state import InMemoryStore
 
 PRICE = notify.NtfyConfig(topic="prices")
 ERRORS = notify.NtfyConfig(topic="errors")
-CONFIG = Path(__file__).resolve().parents[1] / "config" / "trips.json"
+# A fixed one-trip config, so editing config/trips.json does not break the tests.
+CONFIG = {
+    "currency": "PLN",
+    "trips": [
+        {"name": "T", "origin": "WRO", "destination": "AGP", "outbound_date": "2027-01-14", "inbound_date": "2027-01-21"}
+    ],
+}
 
 
 @pytest.fixture
-def ryanair(monkeypatch):
+def ryanair(monkeypatch, tmp_path):
+    config_path = tmp_path / "trips.json"
+    config_path.write_text(json.dumps(CONFIG))
     client = MagicMock()
     store = InMemoryStore()
     monkeypatch.setattr(handler, "Ryanair", lambda currency: client)
     monkeypatch.setattr(handler, "_ntfy_configs", lambda: (PRICE, ERRORS))
     monkeypatch.setattr(handler, "_store", lambda: store)
-    monkeypatch.setattr(handler, "CONFIG_PATH", CONFIG)
+    monkeypatch.setattr(handler, "CONFIG_PATH", config_path)
     monkeypatch.delenv("DAILY_SUMMARY_HOUR", raising=False)
     return client
 

@@ -2,7 +2,7 @@
 
 DynamoDB layout (one table):
   trip_id = "<ORIGIN>-<DEST>-<OUT DATE>-<IN DATE>"
-  sk = "STATE"             -> last_price, last_checked_at, last_notified_price, last_notified_at
+  sk = "STATE"             -> last_price, last_checked_at, last_notified_price, last_notified_at, below_target
   sk = "PRICE#<ISO time>"  -> total, outbound, inbound, currency (only written when the price changes)
 """
 
@@ -25,6 +25,8 @@ class TripState:
     last_checked_at: str | None = None
     last_notified_price: Decimal | None = None
     last_notified_at: str | None = None
+    # Whether the last known fare was at or below the trip's target price.
+    below_target: bool = False
 
     @property
     def checked_before(self) -> bool:
@@ -109,6 +111,7 @@ class DynamoStore:
             last_checked_at=item.get("last_checked_at"),
             last_notified_price=item.get("last_notified_price"),
             last_notified_at=item.get("last_notified_at"),
+            below_target=bool(item.get("below_target", False)),
         )
 
     def save_state(self, trip_id: str, state: TripState) -> None:

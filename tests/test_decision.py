@@ -2,7 +2,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from ryanair_price_monitor.decision import should_notify
+from ryanair_price_monitor.decision import TARGET_HIT, TARGET_LOST, is_below_target, should_notify, target_event
 
 
 def _decide(last, current, notified_before=True):
@@ -35,3 +35,25 @@ def test_thresholds(last, current, expected):
 
 def test_first_check_always_notifies():
     assert _decide(None, "527.83", notified_before=False) is True
+
+
+@pytest.mark.parametrize(
+    ("target", "current", "was_below", "expected"),
+    [
+        (None, "100", False, False),
+        ("500", "500.00", False, True),  # at target counts as below
+        ("500", "500.01", True, False),
+        ("500", None, True, True),  # missing fare keeps previous state
+        ("500", None, False, False),
+    ],
+)
+def test_is_below_target(target, current, was_below, expected):
+    to_d = lambda v: None if v is None else D(v)
+    assert is_below_target(to_d(target), to_d(current), was_below) is expected
+
+
+def test_target_event():
+    assert target_event(False, True, D("500")) == TARGET_HIT
+    assert target_event(True, False, D("500")) == TARGET_LOST
+    assert target_event(True, True, D("500")) is None
+    assert target_event(True, False, None) is None  # target removed from config

@@ -26,6 +26,8 @@ class TripConfig:
     # A notification is sent when the total moved by at least one of these since the last notification.
     min_change_abs: Decimal = DEFAULT_MIN_CHANGE_ABS
     min_change_pct: Decimal = DEFAULT_MIN_CHANGE_PCT
+    # Optional price at or below which a high-priority alert is sent.
+    target_price: Decimal | None = None
 
     @property
     def trip_id(self) -> str:
@@ -43,6 +45,7 @@ class TripConfig:
             inbound_date=date.fromisoformat(merged["inbound_date"]),
             min_change_abs=Decimal(str(merged.get("notify_min_change_abs", DEFAULT_MIN_CHANGE_ABS))),
             min_change_pct=Decimal(str(merged.get("notify_min_change_pct", DEFAULT_MIN_CHANGE_PCT))),
+            target_price=Decimal(str(data["target_price"])) if data.get("target_price") is not None else None,
         )
 
 

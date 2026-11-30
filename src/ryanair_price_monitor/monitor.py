@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from ryanair_price_monitor import notify
-from ryanair_price_monitor.decision import should_notify
+from ryanair_price_monitor.decision import is_below_target, should_notify, target_event
 from ryanair_price_monitor.prices import TripPrice
 from ryanair_price_monitor.state import PriceStore
 
@@ -48,7 +48,14 @@ def check_trip(
         else None
     )
 
-    if daily_summary:
+    below = is_below_target(trip.target_price, current, state.below_target)
+    event = target_event(state.below_target, below, trip.target_price)
+
+    if event is not None:
+        # Takes precedence over the daily summary so a target hit at summary time is not low priority.
+        notify.send(ntfy, result, previous, event=event)
+        action = event
+    elif daily_summary:
         notify.send_summary(ntfy, result, previous, daily_stats(store, trip_id, now, result))
         action = "summary"
     elif should_notify(
@@ -65,6 +72,7 @@ def check_trip(
 
     state.last_price = current
     state.last_checked_at = now_iso
+    state.below_target = below
     if action != "silent":
         # The summary shows the price too, so later thresholds are measured from it.
         state.last_notified_price = current

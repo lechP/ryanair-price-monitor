@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 from unittest.mock import MagicMock
 
 import pytest
@@ -91,3 +92,49 @@ def test_summary_is_low_priority():
     assert title == "Daily WRO-AGP: 527.83 PLN"
     assert headers["Priority"] == "low"
     assert "Last 24h: min 515.40 PLN, max 527.83 PLN, 2 price change(s)" in body
+
+
+def _priced(total_out: float, trip: TripConfig) -> TripPrice:
+    return TripPrice(trip, _flight("WRO", "AGP", total_out), _flight("AGP", "WRO", 200.0))
+
+
+TARGETED = TripConfig("Test", "WRO", "AGP", date(2027, 1, 14), date(2027, 1, 21), target_price=Decimal("500"))
+
+
+def test_target_hit_is_urgent():
+    previous = notify.Previous(price=Decimal("527.83"), at="2026-11-15T07:00:00+00:00")
+
+    title, body, headers = notify.build_message(_priced(289.0, TARGETED), previous, notify.TARGET_HIT)
+
+    assert title == "Target hit: WRO-AGP 489.00 PLN (target 500.00)"
+    assert headers["Priority"] == "urgent"
+    assert headers["Tags"] == "dart"
+    assert "Target: 500.00 PLN (below, -11.00)" in body
+    assert "Previously notified: 527.83 PLN at 2026-11-15T07:00:00+00:00 (-38.83, -7.4%)" in body
+    title.encode("latin-1")
+
+
+def test_back_above_target_is_default_priority():
+    title, _, headers = notify.build_message(_priced(302.0, TARGETED), None, notify.TARGET_LOST)
+
+    assert title == "Back above target: WRO-AGP 502.00 PLN (target 500.00)"
+    assert headers["Priority"] == "default"
+
+
+def test_regular_message_below_target_is_marked_high():
+    previous = notify.Previous(price=Decimal("499.00"), at="2026-11-15T07:00:00+00:00")
+
+    title, _, headers = notify.build_message(_priced(279.0, TARGETED), previous)
+
+    assert title == "WRO-AGP: 479.00 PLN (-20.00, -4.0%) [below target]"
+    assert headers["Priority"] == "high"
+    assert headers["Tags"] == "chart_with_downwards_trend,dart"
+
+
+def test_summary_shows_target():
+    stats = notify.DailyStats(Decimal("489.00"), Decimal("510.00"), 2)
+
+    _, body, headers = notify.build_summary(_priced(310.0, TARGETED), None, stats)
+
+    assert "Target: 500.00 PLN (above, +10.00)" in body
+    assert headers["Priority"] == "low"

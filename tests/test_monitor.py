@@ -15,15 +15,17 @@ T0 = datetime(2026, 11, 15, 7, 0, tzinfo=UTC)
 @pytest.fixture
 def sent(monkeypatch):
     calls = []
-    monkeypatch.setattr(notify, "send", lambda cfg, result, previous: calls.append(("send", result, previous)))
+    monkeypatch.setattr(
+        notify, "send", lambda cfg, result, previous, event=None: calls.append(("send", result, previous, event))
+    )
     monkeypatch.setattr(
         notify, "send_summary", lambda cfg, result, previous, stats: calls.append(("summary", result, previous, stats))
     )
     return calls
 
 
-def _check(store, price, at, summary=False):
-    return monitor.check_trip(trip_price(price, 200.0), store, NTFY, at, summary)
+def _check(store, price, at, summary=False, trip=TRIP):
+    return monitor.check_trip(trip_price(price, 200.0, trip), store, NTFY, at, summary)
 
 
 def test_first_check_records_and_notifies(sent):
@@ -83,3 +85,59 @@ def test_daily_summary_always_sends_and_resets_baseline(sent):
     assert previous.price == D("527.83")
     assert stats == notify.DailyStats(min_price=D("521.83"), max_price=D("527.83"), changes=3)
     assert store.get_state(TRIP.trip_id).last_notified_at == (T0 + timedelta(hours=14)).isoformat()
+
+
+TARGETED = replace(TRIP, target_price=D("500"))
+
+
+def test_crossing_below_target_alerts_once(sent):
+    store = InMemoryStore()
+    _check(store, 327.83, T0, trip=TARGETED)  # 527.83, above
+
+    assert _check(store, 299.00, T0 + timedelta(hours=2), trip=TARGETED)["action"] == "target_hit"  # 499.00
+    assert sent[-1][3] == "target_hit"
+    assert store.get_state(TRIP.trip_id).below_target is True
+    assert store.get_state(TRIP.trip_id).last_notified_price == D("499.00")
+
+    # Staying below: no new alert, normal thresholds apply.
+    assert _check(store, 295.00, T0 + timedelta(hours=4), trip=TARGETED)["action"] == "silent"
+    assert _check(store, 289.00, T0 + timedelta(hours=6), trip=TARGETED)["action"] == "notified"
+    assert sent[-1][3] is None
+
+
+def test_going_back_above_target_notifies_regardless_of_thresholds(sent):
+    store = InMemoryStore()
+    _check(store, 299.00, T0, trip=TARGETED)  # first check already below
+
+    assert sent[-1][3] == "target_hit"
+    assert _check(store, 301.00, T0 + timedelta(hours=2), trip=TARGETED)["action"] == "target_lost"  # +2
+    assert store.get_state(TRIP.trip_id).below_target is False
+    assert _check(store, 299.00, T0 + timedelta(hours=4), trip=TARGETED)["action"] == "target_hit"
+
+
+def test_target_hit_takes_precedence_over_daily_summary(sent):
+    store = InMemoryStore()
+    _check(store, 327.83, T0, trip=TARGETED)
+
+    record = _check(store, 299.00, T0 + timedelta(hours=14), summary=True, trip=TARGETED)
+
+    assert record["action"] == "target_hit"
+    assert sent[-1][0] == "send"
+
+
+def test_missing_fare_does_not_reset_target_state(sent):
+    store = InMemoryStore()
+    _check(store, 299.00, T0, trip=TARGETED)
+    monitor.check_trip(trip_price(None, 200.0, TARGETED), store, NTFY, T0 + timedelta(hours=2))
+
+    assert store.get_state(TRIP.trip_id).below_target is True
+    assert _check(store, 299.00, T0 + timedelta(hours=4), trip=TARGETED)["action"] == "notified"  # fare came back
+    assert sent[-1][3] is None
+
+
+def test_removing_target_clears_state_silently(sent):
+    store = InMemoryStore()
+    _check(store, 299.00, T0, trip=TARGETED)
+
+    assert _check(store, 299.00, T0 + timedelta(hours=2))["action"] == "silent"
+    assert store.get_state(TRIP.trip_id).below_target is False
