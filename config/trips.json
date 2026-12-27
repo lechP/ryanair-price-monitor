@@ -18,6 +18,14 @@
       "outbound_date": "2027-06-05",
       "inbound_date": "2027-06-14",
       "target_price": 350
+    },
+    {
+      "name": "WRO-EDI August 2027",
+      "origin": "WRO",
+      "destination": "EDI",
+      "outbound_date": "2027-08-26",
+      "inbound_date": "2027-08-29",
+      "target_price": 500
     }
   ]
 }
