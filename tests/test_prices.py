@@ -39,3 +39,42 @@ def test_target_price_is_optional_per_trip():
 
     assert TripConfig.from_dict(base).target_price is None
     assert TripConfig.from_dict({**base, "target_price": 450}).target_price == Decimal("450")
+
+
+ONE_WAY = TripConfig("Back only", "BLQ", "WRO", date(2027, 6, 14))
+
+
+def test_one_way_trip_from_config():
+    trip = TripConfig.from_dict({"name": "T", "origin": "BLQ", "destination": "WRO", "outbound_date": "2027-06-14"})
+
+    assert trip.one_way
+    assert trip.trip_id == "BLQ-WRO-2027-06-14"
+    assert TRIP.trip_id == "WRO-AGP-2027-01-14-2027-01-21"  # return trips keep their existing key
+
+
+def test_one_way_total_is_the_single_leg():
+    result = TripPrice(ONE_WAY, _flight("BLQ", "WRO", 149.99), None)
+
+    assert result.total == 149.99
+    assert format_price(result) == (
+        "Back only\nFlight: BLQ->WRO 2027-01-14 16:45 FR 1234 149.99 PLN\nTotal: 149.99 PLN"
+    )
+
+
+def test_one_way_without_fare_has_no_total():
+    assert TripPrice(ONE_WAY, None, None).total is None
+
+
+def test_one_way_fetch_makes_a_single_call():
+    from unittest.mock import MagicMock
+
+    from ryanair_price_monitor.prices import fetch_trip_price
+
+    client = MagicMock()
+    client.get_cheapest_flights.return_value = [_flight("BLQ", "WRO", 149.99)]
+
+    result = fetch_trip_price(client, ONE_WAY)
+
+    assert client.get_cheapest_flights.call_count == 1
+    assert result.inbound is None
+    assert result.total == 149.99

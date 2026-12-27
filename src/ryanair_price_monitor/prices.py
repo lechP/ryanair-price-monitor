@@ -1,4 +1,4 @@
-"""Fetch the cheapest Ryanair return fare for a configured trip."""
+"""Fetch the cheapest Ryanair fare for a configured return or one-way trip."""
 
 from __future__ import annotations
 
@@ -22,7 +22,8 @@ class TripConfig:
     origin: str
     destination: str
     outbound_date: date
-    inbound_date: date
+    # None for a one-way trip.
+    inbound_date: date | None = None
     # A notification is sent when the total moved by at least one of these since the last notification.
     min_change_abs: Decimal = DEFAULT_MIN_CHANGE_ABS
     min_change_pct: Decimal = DEFAULT_MIN_CHANGE_PCT
@@ -30,9 +31,14 @@ class TripConfig:
     target_price: Decimal | None = None
 
     @property
+    def one_way(self) -> bool:
+        return self.inbound_date is None
+
+    @property
     def trip_id(self) -> str:
         """Stable key built from route and dates, so renaming a trip keeps its history."""
-        return f"{self.origin}-{self.destination}-{self.outbound_date}-{self.inbound_date}"
+        key = f"{self.origin}-{self.destination}-{self.outbound_date}"
+        return key if self.one_way else f"{key}-{self.inbound_date}"
 
     @classmethod
     def from_dict(cls, data: dict, defaults: dict | None = None) -> TripConfig:
@@ -42,7 +48,7 @@ class TripConfig:
             origin=merged["origin"],
             destination=merged["destination"],
             outbound_date=date.fromisoformat(merged["outbound_date"]),
-            inbound_date=date.fromisoformat(merged["inbound_date"]),
+            inbound_date=date.fromisoformat(merged["inbound_date"]) if merged.get("inbound_date") else None,
             min_change_abs=Decimal(str(merged.get("notify_min_change_abs", DEFAULT_MIN_CHANGE_ABS))),
             min_change_pct=Decimal(str(merged.get("notify_min_change_pct", DEFAULT_MIN_CHANGE_PCT))),
             target_price=Decimal(str(data["target_price"])) if data.get("target_price") is not None else None,
@@ -57,7 +63,12 @@ class TripPrice:
 
     @property
     def total(self) -> float | None:
-        if self.outbound is None or self.inbound is None:
+        """None when a leg has no fare."""
+        if self.outbound is None:
+            return None
+        if self.trip.one_way:
+            return round(self.outbound.price, 2)
+        if self.inbound is None:
             return None
         return round(self.outbound.price + self.inbound.price, 2)
 
@@ -84,15 +95,16 @@ def _cheapest_one_way(client: Ryanair, origin: str, destination: str, day: date)
 
 
 def fetch_trip_price(client: Ryanair, trip: TripConfig) -> TripPrice:
-    """Price both legs as one-way fares; Ryanair prices a return as two one-ways."""
+    """Price each leg as a one-way fare; Ryanair prices a return as two one-ways."""
     outbound = _cheapest_one_way(client, trip.origin, trip.destination, trip.outbound_date)
-    inbound = _cheapest_one_way(client, trip.destination, trip.origin, trip.inbound_date)
+    inbound = None if trip.one_way else _cheapest_one_way(client, trip.destination, trip.origin, trip.inbound_date)
     return TripPrice(trip=trip, outbound=outbound, inbound=inbound)
 
 
 def format_price(result: TripPrice) -> str:
     lines = [result.trip.name]
-    for label, flight in (("Out", result.outbound), ("Back", result.inbound)):
+    legs = [("Flight", result.outbound)] if result.trip.one_way else [("Out", result.outbound), ("Back", result.inbound)]
+    for label, flight in legs:
         if flight is None:
             lines.append(f"{label}: no fare found")
         else:

@@ -138,3 +138,13 @@ def test_summary_shows_target():
 
     assert "Target: 500.00 PLN (above, +10.00)" in body
     assert headers["Priority"] == "low"
+
+
+def test_one_way_booking_link():
+    trip = TripConfig("Back only", "BLQ", "WRO", date(2027, 6, 14))
+
+    url = notify.booking_url(TripPrice(trip, _flight("BLQ", "WRO", 149.99), None))
+
+    assert "isReturn=false" in url
+    assert "dateOut=2027-06-14" in url
+    assert "originIata=BLQ" in url

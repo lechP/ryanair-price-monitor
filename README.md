@@ -1,6 +1,6 @@
 # ryanair-price-monitor
 
-Checks the price of a specific Ryanair return trip several times a day and sends the result to a phone.
+Checks the price of specific Ryanair return or one-way trips several times a day and sends the result to a phone.
 
 Prices come from Ryanair's unofficial fare-finder API (`services-api.ryanair.com/farfnd/v4/oneWayFares`) through the [`ryanair-py`](https://pypi.org/project/ryanair-py/) library. Each leg is priced as the cheapest one-way fare on its date, and the total is the sum of both legs. These are cached fares, so they can differ slightly from the price shown at booking.
 
@@ -15,6 +15,8 @@ Prices come from Ryanair's unofficial fare-finder API (`services-api.ryanair.com
 ## Configuration
 
 Trips are defined in [config/trips.json](config/trips.json): currency plus a list of trips with `origin`, `destination`, `outbound_date` and `inbound_date` (IATA codes, ISO dates).
+
+Omit `inbound_date` for a one-way trip: only the `origin` → `destination` flight on `outbound_date` is priced, and its fare is the total. To watch only the way back of a trip, configure it as a one-way trip from the destination.
 
 `notify_min_change_abs` (default 10) and `notify_min_change_pct` (default 2) set the notification thresholds. They can be set at the top level or overridden per trip.
 
