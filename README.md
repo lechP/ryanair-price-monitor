@@ -79,7 +79,9 @@ NTFY_TOPIC=<your-topic>
 ./scripts/send-test-notification.sh
 ```
 
-Each trip becomes one notification titled `WRO-AGP: 527.83 PLN`; the body has one line per leg (date, time, flight number, fare), the distance to the target price if set, and the last notified price. Notifications have no buttons or links. If a leg has no fare, the notification is sent with high priority.
+Each trip becomes one notification titled `🇵🇱 WRO-AGP 🇪🇸: 527.83 PLN`; the flags come from the airport list bundled with `ryanair-py` (an unknown airport gets no flag); the body has one line per leg (date, time, flight number, fare), the distance to the target price if set, and the last notified price. Notifications have no buttons or links. If a leg has no fare, the notification is sent with high priority.
+
+Messages are published as JSON to the server root, so titles can carry emoji.
 
 Optional variables: `NTFY_SERVER` (default `https://ntfy.sh`) and `NTFY_TOKEN` (bearer token for a protected topic or a self-hosted server).
 

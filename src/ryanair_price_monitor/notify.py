@@ -11,10 +11,13 @@ from zoneinfo import ZoneInfo
 import requests
 
 from ryanair_price_monitor.decision import TARGET_HIT, TARGET_LOST
+from ryanair_price_monitor.flags import route as flagged_route
 from ryanair_price_monitor.prices import TripPrice, leg_lines
 
 DEFAULT_SERVER = "https://ntfy.sh"
 TIMEOUT_SECONDS = 10
+# JSON publishing takes the priority as a number.
+PRIORITIES = {"min": 1, "low": 2, "default": 3, "high": 4, "urgent": 5}
 
 
 @dataclass(frozen=True)
@@ -95,7 +98,7 @@ def build_message(
     """
     trip = result.trip
     current = result.total_decimal
-    route = f"{trip.origin}-{trip.destination}"
+    route = flagged_route(trip.origin, trip.destination)
     price = _money(current, result.currency)
     change = _change(current, previous)
     tags = _trend_tag(current, previous)
@@ -140,7 +143,7 @@ def build_summary(
     trip = result.trip
     current = result.total_decimal
     currency = result.currency
-    title = f"Daily {trip.origin}-{trip.destination}: {_money(current, currency)}"
+    title = f"Daily {flagged_route(trip.origin, trip.destination)}: {_money(current, currency)}"
     lines = leg_lines(result, route=False)
     change = _change(current, previous)
     if change:
@@ -187,14 +190,16 @@ def _post(
     headers: dict[str, str],
     session: requests.Session | None,
 ) -> None:
-    headers = {**headers, "Title": title}
-    if config.token:
-        headers["Authorization"] = f"Bearer {config.token}"
+    """Publish as JSON (https://docs.ntfy.sh/publish/#publish-as-json): unlike HTTP headers,
+    it carries UTF-8 titles such as flag emoji."""
+    payload = {
+        "topic": config.topic,
+        "title": title,
+        "message": body,
+        "tags": headers["Tags"].split(","),
+        "priority": PRIORITIES[headers["Priority"]],
+    }
+    auth = {"Authorization": f"Bearer {config.token}"} if config.token else {}
     http = session or requests
-    response = http.post(
-        f"{config.server}/{config.topic}",
-        data=body.encode("utf-8"),
-        headers=headers,
-        timeout=TIMEOUT_SECONDS,
-    )
+    response = http.post(config.server, json=payload, headers=auth, timeout=TIMEOUT_SECONDS)
     response.raise_for_status()

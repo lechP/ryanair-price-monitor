@@ -8,6 +8,7 @@ from ryanair.types import Flight
 from ryanair_price_monitor import notify
 from ryanair_price_monitor.prices import TripConfig, TripPrice
 
+PL, ES = "\U0001F1F5\U0001F1F1", "\U0001F1EA\U0001F1F8"
 TRIP = TripConfig("Test", "WRO", "AGP", date(2027, 1, 14), date(2027, 1, 21))
 
 
@@ -30,20 +31,22 @@ def test_send_posts_price_to_topic():
 
     notify.send(notify.NtfyConfig(topic="secret-topic", token="tk"), result, session=session)
 
-    url = session.post.call_args.args[0]
     kwargs = session.post.call_args.kwargs
-    assert url == "https://ntfy.sh/secret-topic"
-    assert kwargs["headers"]["Title"] == "WRO-AGP: 527.83 PLN"
-    assert kwargs["headers"]["Authorization"] == "Bearer tk"
-    assert "Click" not in kwargs["headers"]
-    assert "Actions" not in kwargs["headers"]
-    assert b"Total" not in kwargs["data"]
+    assert session.post.call_args.args[0] == "https://ntfy.sh"
+    assert kwargs["headers"] == {"Authorization": "Bearer tk"}
+    payload = kwargs["json"]
+    assert payload["topic"] == "secret-topic"
+    assert payload["title"] == "\U0001F1F5\U0001F1F1 WRO-AGP \U0001F1EA\U0001F1F8: 527.83 PLN"
+    assert payload["tags"] == ["airplane"]
+    assert payload["priority"] == 3
+    assert set(payload) == {"topic", "title", "message", "tags", "priority"}  # no actions or click link
+    assert "Total" not in payload["message"]
     session.post.return_value.raise_for_status.assert_called_once()
 
 
 def test_missing_fare_is_high_priority():
     title, _, headers = notify.build_message(TripPrice(TRIP, None, None))
-    assert title == "WRO-AGP: no fare"
+    assert title == f"{PL} WRO-AGP {ES}: no fare"
     assert headers["Priority"] == "high"
 
 
@@ -58,10 +61,11 @@ def test_send_error_is_high_priority():
 
     notify.send_error(notify.NtfyConfig(topic="errors"), "boom", session=session)
 
-    kwargs = session.post.call_args.kwargs
-    assert session.post.call_args.args[0] == "https://ntfy.sh/errors"
-    assert kwargs["headers"]["Priority"] == "high"
-    assert kwargs["data"] == b"boom"
+    payload = session.post.call_args.kwargs["json"]
+    assert payload["topic"] == "errors"
+    assert payload["priority"] == 4
+    assert payload["tags"] == ["rotating_light"]
+    assert payload["message"] == "boom"
 
 
 def test_change_title_shows_signed_difference():
@@ -72,10 +76,9 @@ def test_change_title_shows_signed_difference():
 
     title, body, headers = notify.build_message(result, previous)
 
-    assert title == "WRO-AGP: 515.40 PLN (-12.43, -2.4%)"
+    assert title == f"{PL} WRO-AGP {ES}: 515.40 PLN (-12.43, -2.4%)"
     assert headers["Tags"] == "chart_with_downwards_trend"
     assert "Previously notified: 527.83 PLN at 2026-11-15 08:00" in body  # UTC shown in Europe/Warsaw
-    title.encode("latin-1")  # HTTP header must stay latin-1
 
 
 def test_summary_is_low_priority():
@@ -86,7 +89,7 @@ def test_summary_is_low_priority():
 
     title, body, headers = notify.build_summary(result, None, stats)
 
-    assert title == "Daily WRO-AGP: 527.83 PLN"
+    assert title == f"Daily {PL} WRO-AGP {ES}: 527.83 PLN"
     assert headers["Priority"] == "low"
     assert "Last 24h: 515.40\u2013527.83 PLN" in body
 
@@ -103,18 +106,17 @@ def test_target_hit_is_urgent():
 
     title, body, headers = notify.build_message(_priced(289.0, TARGETED), previous, notify.TARGET_HIT)
 
-    assert title == "Target hit: WRO-AGP 489.00 PLN (target 500.00)"
+    assert title == f"Target hit: {PL} WRO-AGP {ES} 489.00 PLN (target 500.00)"
     assert headers["Priority"] == "urgent"
     assert headers["Tags"] == "dart"
     assert "Target: 500.00 PLN (-11.00)" in body
     assert "Previously notified: 527.83 PLN at 2026-11-15 08:00 (-38.83, -7.4%)" in body
-    title.encode("latin-1")
 
 
 def test_back_above_target_is_default_priority():
     title, _, headers = notify.build_message(_priced(302.0, TARGETED), None, notify.TARGET_LOST)
 
-    assert title == "Back above target: WRO-AGP 502.00 PLN (target 500.00)"
+    assert title == f"Back above target: {PL} WRO-AGP {ES} 502.00 PLN (target 500.00)"
     assert headers["Priority"] == "default"
 
 
@@ -123,7 +125,7 @@ def test_regular_message_below_target_is_marked_high():
 
     title, _, headers = notify.build_message(_priced(279.0, TARGETED), previous)
 
-    assert title == "WRO-AGP: 479.00 PLN (-20.00, -4.0%) [below target]"
+    assert title == f"{PL} WRO-AGP {ES}: 479.00 PLN (-20.00, -4.0%) [below target]"
     assert headers["Priority"] == "high"
     assert headers["Tags"] == "chart_with_downwards_trend,dart"
 
