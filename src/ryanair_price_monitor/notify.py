@@ -4,19 +4,17 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
-from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 import requests
 
 from ryanair_price_monitor.decision import TARGET_HIT, TARGET_LOST
-from ryanair_price_monitor.prices import WIZZAIR, TripPrice, format_price
+from ryanair_price_monitor.prices import TripPrice, leg_lines
 
 DEFAULT_SERVER = "https://ntfy.sh"
 TIMEOUT_SECONDS = 10
-# Only path on Ryanair's domains registered as an iOS universal link; it opens the app's home screen.
-# The app ignores route and date parameters, so the dated search is offered as a separate web button.
-APP_URL = "https://app.ryanair.com/store/ios"
 
 
 @dataclass(frozen=True)
@@ -37,30 +35,6 @@ class NtfyConfig:
         )
 
 
-def booking_url(result: TripPrice) -> str:
-    trip = result.trip
-    if trip.airline == WIZZAIR:
-        inbound = trip.inbound_date.isoformat() if trip.inbound_date else "null"
-        return (
-            f"https://wizzair.com/pl-pl/booking/select-flight/{trip.origin}/{trip.destination}/"
-            f"{trip.outbound_date.isoformat()}/{inbound}/1/0/0/null"
-        )
-    params = {
-        "adults": 1,
-        "teens": 0,
-        "children": 0,
-        "infants": 0,
-        "dateOut": trip.outbound_date.isoformat(),
-        "dateIn": trip.inbound_date.isoformat() if trip.inbound_date else "",
-        "isConnectedFlight": "false",
-        "isReturn": "false" if trip.one_way else "true",
-        "discount": 0,
-        "originIata": trip.origin,
-        "destinationIata": trip.destination,
-    }
-    return "https://www.ryanair.com/pl/pl/trip/flights/select?" + urlencode(params)
-
-
 @dataclass(frozen=True)
 class Previous:
     """The price the user last saw in a notification."""
@@ -73,7 +47,12 @@ class Previous:
 class DailyStats:
     min_price: Decimal | None
     max_price: Decimal | None
-    changes: int
+
+
+def _local_time(iso: str) -> str:
+    """Stored UTC timestamp as "yyyy-mm-dd hh:mm" in the schedule's time zone."""
+    zone = ZoneInfo(os.environ.get("SCHEDULE_TIMEZONE", "Europe/Warsaw"))
+    return f"{datetime.fromisoformat(iso).astimezone(zone):%Y-%m-%d %H:%M}"
 
 
 def _money(value: Decimal | float | None, currency: str | None) -> str:
@@ -97,13 +76,6 @@ def _trend_tag(current: Decimal | None, previous: Previous | None) -> str:
     return "chart_with_downwards_trend" if current < previous.price else "chart_with_upwards_trend"
 
 
-def _actions(result: TripPrice) -> str:
-    website = f"view, Website, {booking_url(result)}"
-    if result.trip.airline == WIZZAIR:
-        return website
-    return f"view, Ryanair app, {APP_URL}; {website}"
-
-
 def _target_line(result: TripPrice) -> str | None:
     target = result.trip.target_price
     if target is None:
@@ -111,8 +83,7 @@ def _target_line(result: TripPrice) -> str | None:
     current = result.total_decimal
     if current is None:
         return f"Target: {_money(target, result.currency)}"
-    position = "below" if current <= target else "above"
-    return f"Target: {_money(target, result.currency)} ({position}, {current - target:+.2f})"
+    return f"Target: {_money(target, result.currency)} ({current - target:+.2f})"
 
 
 def build_message(
@@ -143,17 +114,23 @@ def build_message(
             title += " [below target]"
             tags, priority = f"{tags},dart", "high"
 
-    lines = [format_price(result)]
+    lines = leg_lines(result, route=False)
     target_line = _target_line(result)
     if target_line:
         lines.append(target_line)
     if previous is not None:
-        line = f"Previously notified: {_money(previous.price, result.currency)} at {previous.at}"
+        line = f"Previously notified: {_money(previous.price, result.currency)} at {_local_time(previous.at)}"
         if change and event is not None:
             line += f" ({change})"
         lines.append(line)
-    headers = {"Tags": tags, "Priority": priority, "Actions": _actions(result)}
+    headers = {"Tags": tags, "Priority": priority}
     return title, "\n".join(lines), headers
+
+
+def _range(stats: DailyStats, currency: str | None) -> str:
+    if stats.min_price is None or stats.min_price == stats.max_price:
+        return _money(stats.min_price, currency)
+    return f"{stats.min_price:.2f}\u2013{stats.max_price:.2f} {currency}"
 
 
 def build_summary(
@@ -164,18 +141,15 @@ def build_summary(
     current = result.total_decimal
     currency = result.currency
     title = f"Daily {trip.origin}-{trip.destination}: {_money(current, currency)}"
-    lines = [format_price(result)]
+    lines = leg_lines(result, route=False)
     change = _change(current, previous)
     if change:
-        lines.append(f"Since last notification ({previous.at}): {change}")
+        lines.append(f"Since last notification ({_local_time(previous.at)}): {change}")
     target_line = _target_line(result)
     if target_line:
         lines.append(target_line)
-    lines.append(
-        f"Last 24h: min {_money(stats.min_price, currency)}, max {_money(stats.max_price, currency)}, "
-        f"{stats.changes} price change(s)"
-    )
-    headers = {"Tags": "calendar", "Priority": "low", "Actions": _actions(result)}
+    lines.append(f"Last 24h: {_range(stats, currency)}")
+    headers = {"Tags": "calendar", "Priority": "low"}
     return title, "\n".join(lines), headers
 
 

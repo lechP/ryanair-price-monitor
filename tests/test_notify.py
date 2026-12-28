@@ -36,11 +36,8 @@ def test_send_posts_price_to_topic():
     assert kwargs["headers"]["Title"] == "WRO-AGP: 527.83 PLN"
     assert kwargs["headers"]["Authorization"] == "Bearer tk"
     assert "Click" not in kwargs["headers"]
-    app_action, web_action = kwargs["headers"]["Actions"].split("; ")
-    assert app_action == f"view, Ryanair app, {notify.APP_URL}"
-    assert web_action.startswith("view, Website, https://www.ryanair.com/")
-    assert "dateOut=2027-01-14" in web_action
-    assert b"Total: 527.83 PLN" in kwargs["data"]
+    assert "Actions" not in kwargs["headers"]
+    assert b"Total" not in kwargs["data"]
     session.post.return_value.raise_for_status.assert_called_once()
 
 
@@ -77,7 +74,7 @@ def test_change_title_shows_signed_difference():
 
     assert title == "WRO-AGP: 515.40 PLN (-12.43, -2.4%)"
     assert headers["Tags"] == "chart_with_downwards_trend"
-    assert "Previously notified: 527.83 PLN at 2026-11-15T07:00:00+00:00" in body
+    assert "Previously notified: 527.83 PLN at 2026-11-15 08:00" in body  # UTC shown in Europe/Warsaw
     title.encode("latin-1")  # HTTP header must stay latin-1
 
 
@@ -85,13 +82,13 @@ def test_summary_is_low_priority():
     from decimal import Decimal
 
     result = TripPrice(TRIP, _flight("WRO", "AGP", 316.71), _flight("AGP", "WRO", 211.12))
-    stats = notify.DailyStats(Decimal("515.40"), Decimal("527.83"), 2)
+    stats = notify.DailyStats(Decimal("515.40"), Decimal("527.83"))
 
     title, body, headers = notify.build_summary(result, None, stats)
 
     assert title == "Daily WRO-AGP: 527.83 PLN"
     assert headers["Priority"] == "low"
-    assert "Last 24h: min 515.40 PLN, max 527.83 PLN, 2 price change(s)" in body
+    assert "Last 24h: 515.40\u2013527.83 PLN" in body
 
 
 def _priced(total_out: float, trip: TripConfig) -> TripPrice:
@@ -109,8 +106,8 @@ def test_target_hit_is_urgent():
     assert title == "Target hit: WRO-AGP 489.00 PLN (target 500.00)"
     assert headers["Priority"] == "urgent"
     assert headers["Tags"] == "dart"
-    assert "Target: 500.00 PLN (below, -11.00)" in body
-    assert "Previously notified: 527.83 PLN at 2026-11-15T07:00:00+00:00 (-38.83, -7.4%)" in body
+    assert "Target: 500.00 PLN (-11.00)" in body
+    assert "Previously notified: 527.83 PLN at 2026-11-15 08:00 (-38.83, -7.4%)" in body
     title.encode("latin-1")
 
 
@@ -132,29 +129,25 @@ def test_regular_message_below_target_is_marked_high():
 
 
 def test_summary_shows_target():
-    stats = notify.DailyStats(Decimal("489.00"), Decimal("510.00"), 2)
+    stats = notify.DailyStats(Decimal("489.00"), Decimal("510.00"))
 
     _, body, headers = notify.build_summary(_priced(310.0, TARGETED), None, stats)
 
-    assert "Target: 500.00 PLN (above, +10.00)" in body
+    assert "Target: 500.00 PLN (+10.00)" in body
     assert headers["Priority"] == "low"
 
 
-def test_one_way_booking_link():
-    trip = TripConfig("Back only", "BLQ", "WRO", date(2027, 6, 14))
+def test_body_has_legs_without_name_route_or_total():
+    result = TripPrice(TRIP, _flight("WRO", "AGP", 316.71), _flight("AGP", "WRO", 211.12))
 
-    url = notify.booking_url(TripPrice(trip, _flight("BLQ", "WRO", 149.99), None))
+    _, body, _ = notify.build_message(result)
 
-    assert "isReturn=false" in url
-    assert "dateOut=2027-06-14" in url
-    assert "originIata=BLQ" in url
+    assert body == "Out: 2027-01-14 16:45 FR 1234 316.71 PLN\nBack: 2027-01-14 16:45 FR 1234 211.12 PLN"
 
 
-def test_wizzair_link_and_no_ryanair_app_button():
-    trip = TripConfig("GDN-TOS", "GDN", "TOS", date(2027, 7, 21), date(2027, 7, 28), airline="wizzair")
+def test_summary_range_collapses_when_price_did_not_move():
+    result = TripPrice(TRIP, _flight("WRO", "AGP", 316.71), _flight("AGP", "WRO", 211.12))
 
-    _, _, headers = notify.build_message(TripPrice(trip, _flight("GDN", "TOS", 539.0), _flight("TOS", "GDN", 449.0)))
+    _, body, _ = notify.build_summary(result, None, notify.DailyStats(Decimal("527.83"), Decimal("527.83")))
 
-    assert headers["Actions"] == (
-        "view, Website, https://wizzair.com/pl-pl/booking/select-flight/GDN/TOS/2027-07-21/2027-07-28/1/0/0/null"
-    )
+    assert body.endswith("Last 24h: 527.83 PLN")

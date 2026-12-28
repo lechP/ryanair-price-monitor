@@ -83,7 +83,7 @@ def test_daily_summary_always_sends_and_resets_baseline(sent):
     assert record["action"] == "summary"
     _, _, previous, stats = sent[-1]
     assert previous.price == D("527.83")
-    assert stats == notify.DailyStats(min_price=D("521.83"), max_price=D("527.83"), changes=3)
+    assert stats == notify.DailyStats(min_price=D("521.83"), max_price=D("527.83"))
     assert store.get_state(TRIP.trip_id).last_notified_at == (T0 + timedelta(hours=14)).isoformat()
 
 

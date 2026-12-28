@@ -20,7 +20,6 @@ def daily_stats(store: PriceStore, trip_id: str, now: datetime, result: TripPric
     return notify.DailyStats(
         min_price=min(prices, default=None),
         max_price=max(prices, default=None),
-        changes=len(history),
     )
 
 

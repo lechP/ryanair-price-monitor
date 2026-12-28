@@ -130,22 +130,27 @@ def fetch_trip_price(client: Ryanair, trip: TripConfig) -> TripPrice:
     return TripPrice(trip=trip, outbound=outbound, inbound=inbound)
 
 
-def format_price(result: TripPrice) -> str:
-    lines = [result.trip.name]
+def leg_lines(result: TripPrice, route: bool = True) -> list[str]:
+    """One line per leg; `route=False` leaves out the airports, which notification titles already show."""
     legs = [("Flight", result.outbound)] if result.trip.one_way else [("Out", result.outbound), ("Back", result.inbound)]
+    lines = []
     for label, flight in legs:
         if flight is None:
             lines.append(f"{label}: no fare found")
-        else:
-            line = (
-                f"{label}: {flight.origin}->{flight.destination} "
-                f"{flight.departureTime:%Y-%m-%d %H:%M} {flight.flightNumber} "
-                f"{flight.price:.2f} {flight.currency}"
-            )
-            quoted = getattr(flight, "quoted_price", None)
-            if quoted is not None:
-                line += f" ({quoted:.2f} {flight.quoted_currency})"
-            lines.append(line)
+            continue
+        line = f"{label}: "
+        if route:
+            line += f"{flight.origin}->{flight.destination} "
+        line += f"{flight.departureTime:%Y-%m-%d %H:%M} {flight.flightNumber} {flight.price:.2f} {flight.currency}"
+        quoted = getattr(flight, "quoted_price", None)
+        if quoted is not None:
+            line += f" ({quoted:.2f} {flight.quoted_currency})"
+        lines.append(line)
+    return lines
+
+
+def format_price(result: TripPrice) -> str:
+    """Trip name, one line per leg and the total, for the local CLI."""
     total = result.total
-    lines.append(f"Total: {total:.2f} {result.currency}" if total is not None else "Total: n/a")
-    return "\n".join(lines)
+    total_line = f"Total: {total:.2f} {result.currency}" if total is not None else "Total: n/a"
+    return "\n".join([result.trip.name, *leg_lines(result), total_line])

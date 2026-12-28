@@ -36,7 +36,7 @@ Each scheduled check:
 4. Always notifies on the first check of a trip and when a fare disappears or comes back.
 5. If the trip has a `target_price`, sends an **urgent** alert (`Target hit: WRO-AGP 489.00 PLN (target 500.00)`, 🎯 tag) when the total drops to or below the target, and a normal `Back above target` notification when it rises above it again, both regardless of thresholds. Only crossings alert: while the price stays below the target, the usual thresholds apply and those notifications are high priority with `[below target]` in the title. A missing fare does not count as a crossing. A target hit at summary time is sent as the alert, not as the summary.
 
-The run at `daily_summary_hour` (default 21:00 Europe/Warsaw) sends a low-priority daily summary instead: current price, change since the last notification, distance to the target price if set, and min/max over the last 24 hours. It confirms the monitor is alive on quiet days, and later thresholds are measured from the summarised price. Force one with:
+The run at `daily_summary_hour` (default 21:00 Europe/Warsaw) sends a low-priority daily summary instead: both legs, change since the last notification, distance to the target price if set, and the price range over the last 24 hours. It confirms the monitor is alive on quiet days, and later thresholds are measured from the summarised price. Force one with:
 
 ```bash
 aws lambda invoke --region eu-central-1 --function-name ryanair-price-monitor --cli-binary-format raw-in-base64-out --payload '{"daily_summary": true}' /dev/stdout
@@ -79,7 +79,7 @@ NTFY_TOPIC=<your-topic>
 ./scripts/send-test-notification.sh
 ```
 
-Each trip becomes one notification titled `WRO-AGP: 527.83 PLN`, with both legs in the body. Expand the notification (long press) to see two buttons: **Ryanair app** opens the app's home screen, and **Website** opens the Ryanair search for those dates in the browser. The app has no documented deep link for a route search, so the dated search is web only. If a leg has no fare, the notification is sent with high priority.
+Each trip becomes one notification titled `WRO-AGP: 527.83 PLN`; the body has one line per leg (date, time, flight number, fare), the distance to the target price if set, and the last notified price. Notifications have no buttons or links. If a leg has no fare, the notification is sent with high priority.
 
 Optional variables: `NTFY_SERVER` (default `https://ntfy.sh`) and `NTFY_TOKEN` (bearer token for a protected topic or a self-hosted server).
 
