@@ -12,7 +12,7 @@
       "target_price": 500
     },
     {
-      "name": "BLQ-WRO June 2027 (return leg only)",
+      "name": "BLQ-WRO June 2027 (return only)",
       "origin": "BLQ",
       "destination": "WRO",
       "outbound_date": "2027-06-14",
@@ -32,7 +32,8 @@
       "origin": "GDN",
       "destination": "TOS",
       "outbound_date": "2027-07-21",
-      "inbound_date": "2027-07-28"
+      "inbound_date": "2027-07-28",
+      "target_price": 800
     }
   ]
 }
