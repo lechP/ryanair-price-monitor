@@ -21,10 +21,9 @@ from functools import cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from ryanair import Ryanair
-
 from ryanair_price_monitor import monitor, notify
-from ryanair_price_monitor.prices import fetch_trip_price, load_config
+from ryanair_price_monitor.prices import load_config
+from ryanair_price_monitor.sources import PriceSources
 from ryanair_price_monitor.state import DynamoStore, PriceStore
 
 logger = logging.getLogger(__name__)
@@ -75,10 +74,10 @@ def run(
     daily_summary: bool,
 ) -> list[dict]:
     currency, trips = load_config(config_path)
-    client = Ryanair(currency=currency)
+    sources = PriceSources(currency)
     records = []
     for trip in trips:
-        result = fetch_trip_price(client, trip)
+        result = sources.fetch(trip)
         record = monitor.check_trip(result, store, price_topic, now, daily_summary)
         logger.info(json.dumps(record))
         records.append(record)

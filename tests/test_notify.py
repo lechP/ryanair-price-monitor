@@ -148,3 +148,13 @@ def test_one_way_booking_link():
     assert "isReturn=false" in url
     assert "dateOut=2027-06-14" in url
     assert "originIata=BLQ" in url
+
+
+def test_wizzair_link_and_no_ryanair_app_button():
+    trip = TripConfig("GDN-TOS", "GDN", "TOS", date(2027, 7, 21), date(2027, 7, 28), airline="wizzair")
+
+    _, _, headers = notify.build_message(TripPrice(trip, _flight("GDN", "TOS", 539.0), _flight("TOS", "GDN", 449.0)))
+
+    assert headers["Actions"] == (
+        "view, Website, https://wizzair.com/pl-pl/booking/select-flight/GDN/TOS/2027-07-21/2027-07-28/1/0/0/null"
+    )

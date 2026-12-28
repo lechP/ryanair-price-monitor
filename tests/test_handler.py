@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from conftest import flight
-from ryanair_price_monitor import handler, notify
+from ryanair_price_monitor import handler, notify, sources
 from ryanair_price_monitor.state import InMemoryStore
 
 PRICE = notify.NtfyConfig(topic="prices")
@@ -25,7 +25,7 @@ def ryanair(monkeypatch, tmp_path):
     config_path.write_text(json.dumps(CONFIG))
     client = MagicMock()
     store = InMemoryStore()
-    monkeypatch.setattr(handler, "Ryanair", lambda currency: client)
+    monkeypatch.setattr(sources, "Ryanair", lambda currency: client)
     monkeypatch.setattr(handler, "_ntfy_configs", lambda: (PRICE, ERRORS))
     monkeypatch.setattr(handler, "_store", lambda: store)
     monkeypatch.setattr(handler, "CONFIG_PATH", config_path)

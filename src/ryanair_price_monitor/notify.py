@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 import requests
 
 from ryanair_price_monitor.decision import TARGET_HIT, TARGET_LOST
-from ryanair_price_monitor.prices import TripPrice, format_price
+from ryanair_price_monitor.prices import WIZZAIR, TripPrice, format_price
 
 DEFAULT_SERVER = "https://ntfy.sh"
 TIMEOUT_SECONDS = 10
@@ -39,6 +39,12 @@ class NtfyConfig:
 
 def booking_url(result: TripPrice) -> str:
     trip = result.trip
+    if trip.airline == WIZZAIR:
+        inbound = trip.inbound_date.isoformat() if trip.inbound_date else "null"
+        return (
+            f"https://wizzair.com/pl-pl/booking/select-flight/{trip.origin}/{trip.destination}/"
+            f"{trip.outbound_date.isoformat()}/{inbound}/1/0/0/null"
+        )
     params = {
         "adults": 1,
         "teens": 0,
@@ -92,7 +98,10 @@ def _trend_tag(current: Decimal | None, previous: Previous | None) -> str:
 
 
 def _actions(result: TripPrice) -> str:
-    return f"view, Ryanair app, {APP_URL}; view, Website, {booking_url(result)}"
+    website = f"view, Website, {booking_url(result)}"
+    if result.trip.airline == WIZZAIR:
+        return website
+    return f"view, Ryanair app, {APP_URL}; {website}"
 
 
 def _target_line(result: TripPrice) -> str | None:

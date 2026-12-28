@@ -78,3 +78,14 @@ def test_one_way_fetch_makes_a_single_call():
     assert client.get_cheapest_flights.call_count == 1
     assert result.inbound is None
     assert result.total == 149.99
+
+
+def test_airline_defaults_to_ryanair_and_prefixes_other_trip_ids():
+    import pytest
+
+    base = {"name": "T", "origin": "GDN", "destination": "TOS", "outbound_date": "2027-07-21", "inbound_date": "2027-07-28"}
+
+    assert TripConfig.from_dict(base).trip_id == "GDN-TOS-2027-07-21-2027-07-28"
+    assert TripConfig.from_dict({**base, "airline": "wizzair"}).trip_id == "wizzair-GDN-TOS-2027-07-21-2027-07-28"
+    with pytest.raises(ValueError):
+        TripConfig.from_dict({**base, "airline": "lot"})

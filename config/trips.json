@@ -25,6 +25,14 @@
       "outbound_date": "2027-08-26",
       "inbound_date": "2027-08-29",
       "target_price": 500
+    },
+    {
+      "name": "GDN-TOS July 2027",
+      "airline": "wizzair",
+      "origin": "GDN",
+      "destination": "TOS",
+      "outbound_date": "2027-07-21",
+      "inbound_date": "2027-07-28"
     }
   ]
 }

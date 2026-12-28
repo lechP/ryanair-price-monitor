@@ -6,10 +6,9 @@ import argparse
 import sys
 from pathlib import Path
 
-from ryanair import Ryanair
-
 from ryanair_price_monitor import notify
-from ryanair_price_monitor.prices import fetch_trip_price, format_price, load_config
+from ryanair_price_monitor.prices import format_price, load_config
+from ryanair_price_monitor.sources import PriceSources
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "config" / "trips.json"
 
@@ -26,9 +25,9 @@ def main() -> int:
 
     ntfy_config = notify.NtfyConfig.from_env() if args.notify else None
     currency, trips = load_config(args.config)
-    client = Ryanair(currency=currency)
+    sources = PriceSources(currency)
     for trip in trips:
-        result = fetch_trip_price(client, trip)
+        result = sources.fetch(trip)
         print(format_price(result))
         if ntfy_config:
             notify.send(ntfy_config, result)
