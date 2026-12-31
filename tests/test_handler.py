@@ -14,9 +14,13 @@ ERRORS = notify.NtfyConfig(topic="errors")
 CONFIG = {
     "currency": "PLN",
     "trips": [
-        {"name": "T", "origin": "WRO", "destination": "AGP", "outbound_date": "2027-01-14", "inbound_date": "2027-01-21"}
+        {"name": "T", "origin": "WRO", "destination": "AGP", "outbound_date": "2027-01-14", "inbound_date": "2027-01-21"},
+        {"name": "B", "origin": "BLQ", "destination": "WRO", "outbound_date": "2027-06-14"},
     ],
 }
+
+
+FARES = [[flight("WRO", "AGP", 316.71)], [flight("AGP", "WRO", 211.12)], [flight("BLQ", "WRO", 156.2)]]
 
 
 @pytest.fixture
@@ -34,15 +38,30 @@ def ryanair(monkeypatch, tmp_path):
 
 
 def test_first_run_notifies_price_topic(ryanair, monkeypatch):
-    ryanair.get_cheapest_flights.side_effect = [[flight("WRO", "AGP", 316.71)], [flight("AGP", "WRO", 211.12)]]
+    ryanair.get_cheapest_flights.side_effect = FARES
     sent = []
     monkeypatch.setattr(notify, "send", lambda cfg, result, previous: sent.append(cfg))
 
     response = handler.lambda_handler({}, None)
 
     assert response["results"][0]["total"] == 527.83
-    assert response["results"][0]["action"] == "notified"
-    assert sent == [PRICE]
+    assert [r["action"] for r in response["results"]] == ["notified", "notified"]
+    assert sent == [PRICE, PRICE]
+
+
+def test_summary_run_sends_one_summary_for_all_trips(ryanair, monkeypatch):
+    ryanair.get_cheapest_flights.side_effect = FARES
+    sent, summaries = [], []
+    monkeypatch.setattr(notify, "send", lambda cfg, result, previous: sent.append(cfg))
+    monkeypatch.setattr(notify, "send_summary", lambda cfg, items: summaries.append((cfg, items)))
+
+    response = handler.lambda_handler({"daily_summary": True}, None)
+
+    assert [r["action"] for r in response["results"]] == ["summary", "summary"]
+    assert sent == []
+    assert len(summaries) == 1
+    assert summaries[0][0] == PRICE
+    assert [item.result.trip.name for item in summaries[0][1]] == ["T", "B"]
 
 
 def test_failure_goes_to_error_topic_and_reraises(ryanair, monkeypatch):

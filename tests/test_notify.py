@@ -81,19 +81,6 @@ def test_change_title_shows_signed_difference():
     assert "Previously notified: 527.83 PLN at 2026-11-15 08:00" in body  # UTC shown in Europe/Warsaw
 
 
-def test_summary_is_low_priority():
-    from decimal import Decimal
-
-    result = TripPrice(TRIP, _flight("WRO", "AGP", 316.71), _flight("AGP", "WRO", 211.12))
-    stats = notify.DailyStats(Decimal("515.40"), Decimal("527.83"))
-
-    title, body, headers = notify.build_summary(result, None, stats)
-
-    assert title == f"Daily {PL} WRO-AGP {ES}: 527.83 PLN"
-    assert headers["Priority"] == "low"
-    assert "Last 24h: 515.40\u2013527.83 PLN" in body
-
-
 def _priced(total_out: float, trip: TripConfig) -> TripPrice:
     return TripPrice(trip, _flight("WRO", "AGP", total_out), _flight("AGP", "WRO", 200.0))
 
@@ -130,15 +117,6 @@ def test_regular_message_below_target_is_marked_high():
     assert headers["Tags"] == "chart_with_downwards_trend,dart"
 
 
-def test_summary_shows_target():
-    stats = notify.DailyStats(Decimal("489.00"), Decimal("510.00"))
-
-    _, body, headers = notify.build_summary(_priced(310.0, TARGETED), None, stats)
-
-    assert "Target: 500.00 PLN (+10.00)" in body
-    assert headers["Priority"] == "low"
-
-
 def test_body_has_legs_without_name_route_or_total():
     result = TripPrice(TRIP, _flight("WRO", "AGP", 316.71), _flight("AGP", "WRO", 211.12))
 
@@ -147,9 +125,56 @@ def test_body_has_legs_without_name_route_or_total():
     assert body == "Out: 2027-01-14 16:45 FR 1234 316.71 PLN\nBack: 2027-01-14 16:45 FR 1234 211.12 PLN"
 
 
-def test_summary_range_collapses_when_price_did_not_move():
-    result = TripPrice(TRIP, _flight("WRO", "AGP", 316.71), _flight("AGP", "WRO", 211.12))
+IT = "\U0001F1EE\U0001F1F9"
+PREVIOUS = notify.Previous(price=Decimal("527.83"), at="2026-11-15T07:00:00+00:00")
+ONE_WAY = TripConfig("Back", "BLQ", "WRO", date(2027, 6, 14), None, target_price=Decimal("160"))
 
-    _, body, _ = notify.build_summary(result, None, notify.DailyStats(Decimal("527.83"), Decimal("527.83")))
 
-    assert body.endswith("Last 24h: 527.83 PLN")
+def test_summary_combines_all_trips_in_one_low_priority_message():
+    items = [
+        notify.SummaryItem(_priced(310.0, TARGETED), PREVIOUS, notify.DailyStats(Decimal("489.00"), Decimal("527.83"))),
+        notify.SummaryItem(
+            TripPrice(ONE_WAY, _flight("BLQ", "WRO", 156.2), None),
+            notify.Previous(price=Decimal("216.36"), at="2026-11-15T07:00:00+00:00"),
+            notify.DailyStats(Decimal("156.20"), Decimal("216.36")),
+        ),
+        notify.SummaryItem(_priced(327.83, TRIP), PREVIOUS, notify.DailyStats(Decimal("527.83"), Decimal("527.83"))),
+        notify.SummaryItem(TripPrice(TRIP, None, None), None, notify.DailyStats(None, None)),
+    ]
+
+    title, body, headers = notify.build_summary(items)
+
+    assert title == "Daily summary: 4 trips, 1 below target"
+    assert headers == {"Tags": "calendar", "Priority": "low"}
+    assert body == (
+        f"{PL} WRO-AGP {ES}: 510.00 PLN (-17.83, -3.4%)\n"
+        "Last 24h: 489.00\u2013527.83 PLN \u00b7 target: 500.00 (+10.00)\n"
+        "\n"
+        f"{IT} BLQ-WRO {PL}: 156.20 PLN (-60.16, -27.8%) \U0001F3AF\n"
+        "Last 24h: 156.20\u2013216.36 PLN \u00b7 target: 160.00 (-3.80)\n"
+        "\n"
+        f"{PL} WRO-AGP {ES}: 527.83 PLN (no change)\n"
+        "Last 24h: 527.83 PLN\n"
+        "\n"
+        f"{PL} WRO-AGP {ES}: no fare \u26a0\ufe0f\n"
+        "Last 24h: no fare"
+    )
+
+
+def test_summary_title_without_trips_below_target():
+    item = notify.SummaryItem(_priced(327.83, TRIP), None, notify.DailyStats(Decimal("527.83"), Decimal("527.83")))
+
+    title, body, _ = notify.build_summary([item])
+
+    assert title == "Daily summary: 1 trip"
+    assert body.splitlines()[0] == f"{PL} WRO-AGP {ES}: 527.83 PLN"  # nothing to compare with yet
+
+
+def test_send_summary_posts_one_message():
+    session = MagicMock()
+    item = notify.SummaryItem(_priced(327.83, TRIP), None, notify.DailyStats(Decimal("527.83"), Decimal("527.83")))
+
+    notify.send_summary(notify.NtfyConfig(topic="prices"), [item, item], session=session)
+
+    session.post.assert_called_once()
+    assert session.post.call_args.kwargs["json"]["priority"] == 2

@@ -18,14 +18,11 @@ def sent(monkeypatch):
     monkeypatch.setattr(
         notify, "send", lambda cfg, result, previous, event=None: calls.append(("send", result, previous, event))
     )
-    monkeypatch.setattr(
-        notify, "send_summary", lambda cfg, result, previous, stats: calls.append(("summary", result, previous, stats))
-    )
     return calls
 
 
-def _check(store, price, at, summary=False, trip=TRIP):
-    return monitor.check_trip(trip_price(price, 200.0, trip), store, NTFY, at, summary)
+def _check(store, price, at, summary_items=None, trip=TRIP):
+    return monitor.check_trip(trip_price(price, 200.0, trip), store, NTFY, at, summary_items)
 
 
 def test_first_check_records_and_notifies(sent):
@@ -73,17 +70,18 @@ def test_trip_thresholds_come_from_config(sent):
     assert record["action"] == "silent"
 
 
-def test_daily_summary_always_sends_and_resets_baseline(sent):
+def test_daily_summary_collects_trip_instead_of_sending_and_resets_baseline(sent):
     store = InMemoryStore()
     _check(store, 327.83, T0)
     _check(store, 321.83, T0 + timedelta(hours=2))  # -6, silent
+    items = []
 
-    record = _check(store, 327.83, T0 + timedelta(hours=14), summary=True)
+    record = _check(store, 327.83, T0 + timedelta(hours=14), summary_items=items)
 
     assert record["action"] == "summary"
-    _, _, previous, stats = sent[-1]
-    assert previous.price == D("527.83")
-    assert stats == notify.DailyStats(min_price=D("521.83"), max_price=D("527.83"))
+    assert len(sent) == 1  # only the first check; the caller sends the summary
+    assert items[0].previous.price == D("527.83")
+    assert items[0].stats == notify.DailyStats(min_price=D("521.83"), max_price=D("527.83"))
     assert store.get_state(TRIP.trip_id).last_notified_at == (T0 + timedelta(hours=14)).isoformat()
 
 
@@ -115,14 +113,26 @@ def test_going_back_above_target_notifies_regardless_of_thresholds(sent):
     assert _check(store, 299.00, T0 + timedelta(hours=4), trip=TARGETED)["action"] == "target_hit"
 
 
-def test_target_hit_takes_precedence_over_daily_summary(sent):
+def test_target_hit_at_summary_time_alerts_and_stays_in_summary(sent):
     store = InMemoryStore()
     _check(store, 327.83, T0, trip=TARGETED)
+    items = []
 
-    record = _check(store, 299.00, T0 + timedelta(hours=14), summary=True, trip=TARGETED)
+    record = _check(store, 299.00, T0 + timedelta(hours=14), summary_items=items, trip=TARGETED)
 
     assert record["action"] == "target_hit"
-    assert sent[-1][0] == "send"
+    assert sent[-1][3] == "target_hit"
+    assert items[0].result.total_decimal == D("499.00")
+
+
+def test_summary_run_skips_threshold_notifications(sent):
+    store = InMemoryStore()
+    _check(store, 327.83, T0)
+
+    record = _check(store, 427.83, T0 + timedelta(hours=14), summary_items=[])  # +100
+
+    assert record["action"] == "summary"
+    assert len(sent) == 1
 
 
 def test_missing_fare_does_not_reset_target_state(sent):

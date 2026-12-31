@@ -28,9 +28,13 @@ def check_trip(
     store: PriceStore,
     ntfy: notify.NtfyConfig,
     now: datetime,
-    daily_summary: bool = False,
+    summary_items: list[notify.SummaryItem] | None = None,
 ) -> dict:
-    """Returns a log record describing what happened."""
+    """Returns a log record describing what happened.
+
+    On the daily summary run, pass a list as `summary_items`: the trip is appended to it
+    for the caller to send as one combined summary, instead of a threshold notification.
+    """
     trip = result.trip
     trip_id = trip.trip_id
     state = store.get_state(trip_id)
@@ -51,13 +55,10 @@ def check_trip(
     event = target_event(state.below_target, below, trip.target_price)
 
     if event is not None:
-        # Takes precedence over the daily summary so a target hit at summary time is not low priority.
+        # Sent on its own even on the summary run, so a target hit is never only low priority.
         notify.send(ntfy, result, previous, event=event)
         action = event
-    elif daily_summary:
-        notify.send_summary(ntfy, result, previous, daily_stats(store, trip_id, now, result))
-        action = "summary"
-    elif should_notify(
+    elif summary_items is None and should_notify(
         notified_before=state.notified_before,
         last_notified_price=state.last_notified_price,
         current_price=current,
@@ -68,6 +69,12 @@ def check_trip(
         action = "notified"
     else:
         action = "silent"
+
+    if summary_items is not None:
+        # The summary lists every trip, including one that just sent a target alert.
+        summary_items.append(notify.SummaryItem(result, previous, daily_stats(store, trip_id, now, result)))
+        if action == "silent":
+            action = "summary"
 
     state.last_price = current
     state.last_checked_at = now_iso

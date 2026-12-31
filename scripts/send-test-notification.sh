@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fetch current prices for config/trips.json and send them to ntfy.
 # Reads NTFY_TOPIC (and optional NTFY_SERVER, NTFY_TOKEN) from .env in the repository root.
+# Pass --summary to send one combined daily summary instead of one notification per trip.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

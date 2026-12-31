@@ -2,8 +2,8 @@
 
 A notification is sent when the total moved by at least the configured amount or
 percentage since the last notification. The run at DAILY_SUMMARY_HOUR (local time in
-SCHEDULE_TIMEZONE) always sends a low-priority daily summary instead. Invoke with
-{"daily_summary": true} to force a summary.
+SCHEDULE_TIMEZONE) instead sends one low-priority daily summary covering all trips.
+Invoke with {"daily_summary": true} to force a summary.
 
 Topics are read from SSM Parameter Store (SecureString) so they never appear in
 Terraform state or Lambda environment variables. Any failure is reported to a
@@ -76,11 +76,14 @@ def run(
     currency, trips = load_config(config_path)
     sources = PriceSources(currency)
     records = []
+    summary_items: list[notify.SummaryItem] | None = [] if daily_summary else None
     for trip in trips:
         result = sources.fetch(trip)
-        record = monitor.check_trip(result, store, price_topic, now, daily_summary)
+        record = monitor.check_trip(result, store, price_topic, now, summary_items)
         logger.info(json.dumps(record))
         records.append(record)
+    if summary_items:
+        notify.send_summary(price_topic, summary_items)
     return records
 
 

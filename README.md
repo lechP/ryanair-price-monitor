@@ -34,9 +34,16 @@ Each scheduled check:
 2. Stores a history record in DynamoDB whenever the total differs from the previous check.
 3. Sends a notification when the total moved by at least `notify_min_change_abs` **or** at least `notify_min_change_pct` percent compared with the **last notified** price, in either direction. Comparing with the last notification (not the last check) means slow drifts add up and eventually notify.
 4. Always notifies on the first check of a trip and when a fare disappears or comes back.
-5. If the trip has a `target_price`, sends an **urgent** alert (`Target hit: WRO-AGP 489.00 PLN (target 500.00)`, 🎯 tag) when the total drops to or below the target, and a normal `Back above target` notification when it rises above it again, both regardless of thresholds. Only crossings alert: while the price stays below the target, the usual thresholds apply and those notifications are high priority with `[below target]` in the title. A missing fare does not count as a crossing. A target hit at summary time is sent as the alert, not as the summary.
+5. If the trip has a `target_price`, sends an **urgent** alert (`Target hit: WRO-AGP 489.00 PLN (target 500.00)`, 🎯 tag) when the total drops to or below the target, and a normal `Back above target` notification when it rises above it again, both regardless of thresholds. Only crossings alert: while the price stays below the target, the usual thresholds apply and those notifications are high priority with `[below target]` in the title. A missing fare does not count as a crossing. A target hit at summary time is sent as the alert and the trip still appears in the summary.
 
-The run at `daily_summary_hour` (default 21:00 Europe/Warsaw) sends a low-priority daily summary instead: both legs, change since the last notification, distance to the target price if set, and the price range over the last 24 hours. It confirms the monitor is alive on quiet days, and later thresholds are measured from the summarised price. Force one with:
+The run at `daily_summary_hour` (default 21:00 Europe/Warsaw) sends one low-priority daily summary for all trips instead of threshold notifications. Its title counts the trips and those below target; each trip gets two lines, in config order:
+
+```
+🇵🇱 WRO-AGP 🇪🇸: 642.18 PLN (-18.40, -2.8%)
+Last 24h: 630.05–660.58 PLN · target: 500.00 (+142.18)
+```
+
+The change is measured from the last notification, 🎯 marks a trip at or below its target, and ⚠️ a missing fare. It confirms the monitor is alive on quiet days, and later thresholds are measured from the summarised price. Force one with:
 
 ```bash
 aws lambda invoke --region eu-central-1 --function-name ryanair-price-monitor --cli-binary-format raw-in-base64-out --payload '{"daily_summary": true}' /dev/stdout

@@ -113,7 +113,7 @@ def build_message(
         title = f"{route}: {price}"
         if change:
             title += f" ({change})"
-        if trip.target_price is not None and current is not None and current <= trip.target_price:
+        if _below_target(result):
             title += " [below target]"
             tags, priority = f"{tags},dart", "high"
 
@@ -136,24 +136,54 @@ def _range(stats: DailyStats, currency: str | None) -> str:
     return f"{stats.min_price:.2f}\u2013{stats.max_price:.2f} {currency}"
 
 
-def build_summary(
-    result: TripPrice, previous: Previous | None, stats: DailyStats
-) -> tuple[str, str, dict[str, str]]:
-    """Return (title, body, extra headers) for the low-priority daily summary."""
+@dataclass(frozen=True)
+class SummaryItem:
+    """One trip's line in the daily summary."""
+
+    result: TripPrice
+    previous: Previous | None
+    stats: DailyStats
+
+
+def _summary_lines(item: SummaryItem) -> list[str]:
+    result = item.result
     trip = result.trip
     current = result.total_decimal
     currency = result.currency
-    title = f"Daily {flagged_route(trip.origin, trip.destination)}: {_money(current, currency)}"
-    lines = leg_lines(result, route=False)
-    change = _change(current, previous)
-    if change:
-        lines.append(f"Since last notification ({_local_time(previous.at)}): {change}")
-    target_line = _target_line(result)
-    if target_line:
-        lines.append(target_line)
-    lines.append(f"Last 24h: {_range(stats, currency)}")
+    first = f"{flagged_route(trip.origin, trip.destination)}: {_money(current, currency)}"
+    change = _change(current, item.previous)
+    if current is None:
+        first += " \u26a0\ufe0f"
+    elif change and current != item.previous.price:
+        first += f" ({change})"
+    elif change:
+        first += " (no change)"
+    if _below_target(result):
+        first += " \U0001F3AF"
+    second = [f"Last 24h: {_range(item.stats, currency)}"]
+    if trip.target_price is not None:
+        target = f"target: {trip.target_price:.2f}"
+        if current is not None:
+            target += f" ({current - trip.target_price:+.2f})"
+        second.append(target)
+    return [first, " \u00b7 ".join(second)]
+
+
+def _below_target(result: TripPrice) -> bool:
+    target, current = result.trip.target_price, result.total_decimal
+    return target is not None and current is not None and current <= target
+
+
+def build_summary(items: list[SummaryItem]) -> tuple[str, str, dict[str, str]]:
+    """Return (title, body, extra headers) for the low-priority daily summary of all trips."""
+    count = len(items)
+    title = f"Daily summary: {count} trip{'' if count == 1 else 's'}"
+    below = sum(_below_target(item.result) for item in items)
+    if below:
+        title += f", {below} below target"
+    body = "\n\n".join("\n".join(_summary_lines(item)) for item in items)
     headers = {"Tags": "calendar", "Priority": "low"}
-    return title, "\n".join(lines), headers
+    return title, body, headers
 
 
 def send(
@@ -168,13 +198,9 @@ def send(
 
 
 def send_summary(
-    config: NtfyConfig,
-    result: TripPrice,
-    previous: Previous | None,
-    stats: DailyStats,
-    session: requests.Session | None = None,
+    config: NtfyConfig, items: list[SummaryItem], session: requests.Session | None = None
 ) -> None:
-    title, body, headers = build_summary(result, previous, stats)
+    title, body, headers = build_summary(items)
     _post(config, title, body, headers, session)
 
 
